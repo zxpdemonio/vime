@@ -523,7 +523,7 @@ class BatchBuilder:
                 tensorize_rollout_data_for_training(value)
             if transport == "nixl":
                 result.append(Box(ray.put(value, _tensor_transport="nixl")))
-            elif transport in {"straw", "object-store"}:
+            elif transport in {"straw", "object-store", "mooncake"}:
                 result.append(Box(ray.put(value)))
             else:
                 raise ValueError(f"Unsupported rollout data transport: {transport!r}")

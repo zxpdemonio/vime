@@ -606,12 +606,23 @@ def get_vime_extra_args_provider(add_custom_arguments=None):
             parser.add_argument(
                 "--rollout-data-transport",
                 type=str,
-                choices=["straw", "object-store", "nixl"],
+                choices=["straw", "object-store", "nixl", "mooncake"],
                 default="object-store",
                 help=(
                     "Rollout payload transport. Defaults to Ray object-store. straw uses packed storage "
                     "under --rollout-data-dir for rollout and training payloads, sending only references through "
-                    "Ray. nixl uses Ray's NIXL tensor transport. Ray still manages actors and RPCs in every mode."
+                    "Ray. nixl uses Ray's NIXL tensor transport. mooncake stores each rank's batch as a Mooncake "
+                    "structured object and sends only a handle through Ray. Ray still manages actors and RPCs in "
+                    "every mode."
+                ),
+            )
+            parser.add_argument(
+                "--mooncake-store-init-kwargs",
+                type=json.loads,
+                default=None,
+                help=(
+                    "JSON object overriding MooncakeDistributedStore.setup for --rollout-data-transport mooncake. "
+                    "Unset keys fall back to the MOONCAKE_* environment variables."
                 ),
             )
             parser.add_argument(
@@ -2127,6 +2138,11 @@ def vime_validate_args(args):
             "To enable --rollout-data-transport straw, run on every rollout/training node: pip install straw-queue",
             args.rollout_data_transport,
         )
+
+    if args.rollout_data_transport == "mooncake":
+        from vime.data.mooncake_transport import check_mooncake_available
+
+        check_mooncake_available()
 
     if args.data_source_path is None:
         args.data_source_path = (

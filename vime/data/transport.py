@@ -373,9 +373,15 @@ def release_payload_publications(args, payloads):
 
 
 def unpack_rollout_payload(value):
-    while isinstance(value, DiskPayloadRef):
-        value = value.load()
-    return value
+    from vime.data.mooncake_transport import MooncakeTrainBatchRef, load_train_batch
+
+    while True:
+        if isinstance(value, DiskPayloadRef):
+            value = value.load()
+        elif isinstance(value, MooncakeTrainBatchRef):
+            value = load_train_batch(value)
+        else:
+            return value
 
 
 async def unpack_published_payload(value):

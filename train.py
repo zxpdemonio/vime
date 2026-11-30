@@ -3,11 +3,14 @@ import logging
 import ray
 
 from vime.data.checkpoint import save_checkpoint
+from vime.data.mooncake_transport import cleanup_train_batches
 from vime.observability.logging_utils import configure_logger, finish_tracking, init_tracking
 from vime.ray.placement_group import create_rollout_manager, create_training_models
 from vime.utils.arguments import parse_args
 from vime.utils.cleanup import Cleanup
 from vime.utils.misc import should_run_periodic_action
+
+logger = logging.getLogger(__name__)
 
 
 def train(args, pgs, rollout_manager, num_rollout_per_epoch, restore_plan):
@@ -57,14 +60,26 @@ def train(args, pgs, rollout_manager, num_rollout_per_epoch, restore_plan):
             actor_model.create()
 
         actor_trains = (not args.use_critic) or rollout_id >= args.num_critic_only_steps
-        if args.use_critic:
-            value_refs = critic_model.async_train(rollout_id, rollout_data_ref)
-            if actor_trains:
-                ray.get(actor_model.async_train(rollout_id, rollout_data_ref, external_data=value_refs))
+        train_succeeded = False
+        try:
+            if args.use_critic:
+                value_refs = critic_model.async_train(rollout_id, rollout_data_ref)
+                if actor_trains:
+                    ray.get(actor_model.async_train(rollout_id, rollout_data_ref, external_data=value_refs))
+                else:
+                    ray.get(value_refs)
             else:
-                ray.get(value_refs)
-        else:
-            ray.get(actor_model.async_train(rollout_id, rollout_data_ref))
+                ray.get(actor_model.async_train(rollout_id, rollout_data_ref))
+            train_succeeded = True
+        finally:
+            if args.rollout_data_transport == "mooncake":
+                if train_succeeded:
+                    cleanup_train_batches(rollout_data_ref)
+                else:
+                    logger.warning(
+                        "Skipping Mooncake rollout cleanup after a failed training step; "
+                        "the published objects are reclaimed with the store session"
+                    )
 
         # Runtime completion releases queue capacity, without claiming that the
         # model/optimizer or this data progress have a durable joint checkpoint.
